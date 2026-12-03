@@ -4,8 +4,9 @@ import com.skyNet.dto.OccurrenceDTO;
 import com.skyNet.model.Occurrence;
 import com.skyNet.model.User;
 import com.skyNet.repository.OccurrenceRepository;
-import com.skyNet.repository.UserRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -14,11 +15,8 @@ import java.util.List;
 public class OccurrenceService {
 
     private final OccurrenceRepository occurrenceRepository;
-    private final UserRepository userRepository;
-
-    public OccurrenceService(OccurrenceRepository occurrenceRepository, UserRepository userRepository) {
+    public OccurrenceService(OccurrenceRepository occurrenceRepository) {
         this.occurrenceRepository = occurrenceRepository;
-        this.userRepository = userRepository;
     }
 
     public List<OccurrenceDTO> findAll() {
@@ -33,26 +31,17 @@ public class OccurrenceService {
         return convertToDTO(occurrence);
     }
 
-    public OccurrenceDTO create(OccurrenceDTO dto) {
-        Occurrence occurrence = convertToEntity(dto);
+    public OccurrenceDTO create(OccurrenceDTO dto, User user) {
+        Occurrence occurrence = new Occurrence();
+        applyDetails(occurrence, dto);
+        occurrence.setUser(user);
         occurrence = occurrenceRepository.save(occurrence);
         return convertToDTO(occurrence);
     }
 
-    public OccurrenceDTO update(Long id, OccurrenceDTO dto) {
-        Occurrence existing = occurrenceRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Occurrence not found"));
-
-        existing.setDescription(dto.description());
-        existing.setReliable(dto.reliable());
-        existing.setDate(dto.date());
-
-        if (dto.userId() != null) {
-            User user = userRepository.findById(dto.userId())
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-            existing.setUser(user);
-        }
-
+    public OccurrenceDTO update(Long id, OccurrenceDTO dto, User user) {
+        Occurrence existing = findOwnedOccurrence(id, user);
+        applyDetails(existing, dto);
         Occurrence updated = occurrenceRepository.save(existing);
         return convertToDTO(updated);
     }
@@ -78,11 +67,13 @@ public class OccurrenceService {
                 .toList();
     }
 
-    public void delete(Long id) {
-        if (!occurrenceRepository.existsById(id)) {
-            throw new RuntimeException("Occurrence not found");
-        }
-        occurrenceRepository.deleteById(id);
+    public void delete(Long id, User user) {
+        occurrenceRepository.delete(findOwnedOccurrence(id, user));
+    }
+
+    private Occurrence findOwnedOccurrence(Long id, User user) {
+        return occurrenceRepository.findByIdAndUser_Id(id, user.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     private OccurrenceDTO convertToDTO(Occurrence occurrence) {
@@ -91,23 +82,15 @@ public class OccurrenceService {
                 occurrence.getDescription(),
                 occurrence.getReliable(),
                 occurrence.getDate(),
-                occurrence.getUser().getId()
+                occurrence.getUser() == null ? null : occurrence.getUser().getId()
         );
     }
 
-    private Occurrence convertToEntity(OccurrenceDTO dto) {
-        Occurrence occurrence = new Occurrence();
+    private void applyDetails(Occurrence occurrence, OccurrenceDTO dto) {
         occurrence.setDescription(dto.description());
         occurrence.setReliable(dto.reliable());
         occurrence.setDate(dto.date());
 
-        if (dto.userId() != null) {
-            User user = userRepository.findById(dto.userId())
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-            occurrence.setUser(user);
-        }
-
-        return occurrence;
     }
 
 

@@ -1,5 +1,6 @@
 package com.skyNet.security;
 
+import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.skyNet.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -27,18 +28,29 @@ public class SecurityFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         var token = this.recoverToken(request);
 
-        if(token != null) {
-            var login = tokenService.validateToken(token);
-            UserDetails user = userRepository.findByEmail(login);
-            var authentication = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
-            SecurityContextHolder.getContext().setAuthentication(authentication);
+        if (token != null) {
+            String login;
+            try {
+                login = tokenService.validateToken(token);
+            } catch (JWTVerificationException exception) {
+                response.setHeader("WWW-Authenticate", "Bearer error=\"invalid_token\"");
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
+            UserDetails user = login == null ? null : userRepository.findByEmail(login);
+            if (user != null && user.isEnabled()) {
+                var authentication = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+            }
         }
         filterChain.doFilter(request, response);
     }
 
     private String recoverToken(HttpServletRequest request) {
         var authHeader = request.getHeader("Authorization");
-        if (authHeader == null) return null;
-        return authHeader.replace("Bearer ", "");
+        if (authHeader == null || !authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return null;
+        }
+        return authHeader.substring(7);
     }
 }

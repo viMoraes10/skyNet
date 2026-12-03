@@ -1,12 +1,14 @@
 package com.skyNet.controller;
 
 import com.skyNet.dto.OccurrenceDTO;
+import com.skyNet.model.User;
 import com.skyNet.service.OccurrenceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -37,21 +39,23 @@ public class OccurrenceController {
 
     @PostMapping
     @Operation(summary = "Criar ocorrência", description = "Registra uma nova ocorrência")
-    public ResponseEntity<OccurrenceDTO> createOccurrence(@RequestBody OccurrenceDTO dto) {
-        OccurrenceDTO created = occurrenceService.create(dto);
+    public ResponseEntity<OccurrenceDTO> createOccurrence(@RequestBody OccurrenceDTO dto,
+                                                            @AuthenticationPrincipal User user) {
+        OccurrenceDTO created = occurrenceService.create(dto, user);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Atualizar ocorrência", description = "Atualiza os dados de uma ocorrência existente")
-    public OccurrenceDTO updateOccurrence(@PathVariable Long id, @RequestBody OccurrenceDTO dto) {
-        return occurrenceService.update(id, dto);
+    public OccurrenceDTO updateOccurrence(@PathVariable Long id, @RequestBody OccurrenceDTO dto,
+                                          @AuthenticationPrincipal User user) {
+        return occurrenceService.update(id, dto, user);
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Excluir ocorrência", description = "Remove uma ocorrência pelo seu identificador")
-    public ResponseEntity<Void> deleteOccurrence(@PathVariable Long id) {
-        occurrenceService.delete(id);
+    public ResponseEntity<Void> deleteOccurrence(@PathVariable Long id, @AuthenticationPrincipal User user) {
+        occurrenceService.delete(id, user);
         return ResponseEntity.noContent().build();
     }
 

@@ -7,8 +7,13 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface OccurrenceRepository extends JpaRepository<Occurrence, Long> {
+
+    Optional<Occurrence> findByIdAndUser_Id(Long id, Long userId);
+
+    boolean existsByIdAndUser_Id(Long id, Long userId);
 
     @Query("SELECT o FROM Occurrence o WHERE o.date BETWEEN :dataInicial AND :dataFinal")
     List<Occurrence> buscarOcorrenciasPorPeriodo(@Param("dataInicial") LocalDate dataInicial,

@@ -1,0 +1,107 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private S3 storage and KMS key for SkyNet occurrence videos
+
+Parameters:
+  BackendRoleArn:
+    Type: String
+    Description: ARN of the existing backend IAM role in this AWS account
+    AllowedPattern: 'arn:[^:]+:iam::[0-9]{12}:role/.+'
+
+Resources:
+  VideoKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableAccountKeyAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+          - Sid: AllowBackendThroughRegionalS3
+            Effect: Allow
+            Principal:
+              AWS: !Ref BackendRoleArn
+            Action: ['kms:GenerateDataKey', 'kms:Decrypt']
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'kms:ViaService': !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
+
+  VideoBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: 'aws:kms'
+              KMSMasterKeyID: !GetAtt VideoKey.Arn
+
+  VideoBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref VideoBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt VideoBucket.Arn, !Sub '${VideoBucket.Arn}/*']
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+          - Sid: RestrictVideoAccessToBackend
+            Effect: Deny
+            Principal: '*'
+            Action: ['s3:GetObject', 's3:GetObjectVersion', 's3:PutObject']
+            Resource: !Sub '${VideoBucket.Arn}/*'
+            Condition:
+              ArnNotEquals:
+                'aws:PrincipalArn': !Ref BackendRoleArn
+          - Sid: AllowBackendVideoAccess
+            Effect: Allow
+            Principal:
+              AWS: !Ref BackendRoleArn
+            Action: ['s3:GetObject', 's3:PutObject']
+            Resource: !Sub '${VideoBucket.Arn}/occurrences/*'
+          - Sid: RequireVideoKmsKey
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:PutObject'
+            Resource: !Sub '${VideoBucket.Arn}/*'
+            Condition:
+              StringNotEquals:
+                's3:x-amz-server-side-encryption-aws-kms-key-id': !GetAtt VideoKey.Arn
+          - Sid: AllowBackendToDistinguishMissingObjects
+            Effect: Allow
+            Principal:
+              AWS: !Ref BackendRoleArn
+            Action: 's3:ListBucket'
+            Resource: !GetAtt VideoBucket.Arn
+
+Outputs:
+  SkyNetVideoBucket:
+    Value: !Ref VideoBucket
+  SkyNetVideoRegion:
+    Value: !Ref AWS::Region
+  SkyNetVideoKmsKeyArn:
+    Value: !GetAtt VideoKey.Arn
